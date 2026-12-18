@@ -6,22 +6,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 void main() {
-  runApp(const NeonFantasticApp());
+  runApp(const SharuYuvaScannerApp());
 }
 
-class NeonFantasticApp extends StatelessWidget {
-  const NeonFantasticApp({super.key});
+class SharuYuvaScannerApp extends StatelessWidget {
+  const SharuYuvaScannerApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '9:30 Neon Pro',
+      title: 'Sharu & Yuva Live',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF050608),
-        cardColor: const Color(0xFF10141A),
+        scaffoldBackgroundColor: const Color(0xFF040609),
+        cardColor: const Color(0xFF0F141C),
       ),
-      home: const ScannerShell(),
+      home: const SharuYuvaHome(),
     );
   }
 }
@@ -108,35 +108,36 @@ String _inr(double v) {
 }
 
 List<CandleBar> _genCandles(double base, int n) {
-  final rnd = Random(base.toInt() + 77);
-  double cur = base * 0.984;
+  final rnd = Random(base.toInt() + 88);
+  double cur = base * 0.985;
   final out = <CandleBar>[];
   for (int i = 0; i < n; i++) {
-    final move = (rnd.nextDouble() - 0.42) * (base * 0.0055);
+    final move = (rnd.nextDouble() - 0.42) * (base * 0.0052);
     final open = cur;
     final close = max(1.0, i == n - 1 ? base : open + move);
-    final high = max(open, close) + rnd.nextDouble() * (base * 0.0032);
-    final low = max(1.0, min(open, close) - rnd.nextDouble() * (base * 0.0032));
-    final vol = 22 + rnd.nextDouble() * 78;
+    final high = max(open, close) + rnd.nextDouble() * (base * 0.003);
+    final low = max(1.0, min(open, close) - rnd.nextDouble() * (base * 0.003));
+    final vol = 24 + rnd.nextDouble() * 76;
     out.add(CandleBar(open: open, high: high, low: low, close: close, volume: vol));
     cur = close;
   }
   return out;
 }
 
-class ScannerShell extends StatefulWidget {
-  const ScannerShell({super.key});
+class SharuYuvaHome extends StatefulWidget {
+  const SharuYuvaHome({super.key});
 
   @override
-  State<ScannerShell> createState() => _ScannerShellState();
+  State<SharuYuvaHome> createState() => _SharuYuvaHomeState();
 }
 
-class _ScannerShellState extends State<ScannerShell>
+class _SharuYuvaHomeState extends State<SharuYuvaHome>
     with TickerProviderStateMixin {
   static const Color lime = Color(0xFFA3E635);
-  static const Color limeBright = Color(0xFFBEF264);
-  static const Color bg = Color(0xFF050608);
-  static const Color surface = Color(0xFF10141A);
+  static const Color limeBright = Color(0xFFD9F99D);
+  static const Color cyanGlow = Color(0xFF38BDF8);
+  static const Color bg = Color(0xFF040609);
+  static const Color surface = Color(0xFF0E131B);
 
   int tab = 0;
   String filter = 'ALL';
@@ -183,16 +184,16 @@ class _ScannerShellState extends State<ScannerShell>
       isNse: nse,
       isTopMove: top,
       note: note,
-      candles: _genCandles(ltp, 24),
+      candles: _genCandles(ltp, 26),
     );
   }
 
   @override
   void initState() {
     super.initState();
-    _glow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))
+    _glow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))
       ..repeat(reverse: true);
-    _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))
+    _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))
       ..forward();
     _flash = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
     _startClock();
@@ -225,6 +226,7 @@ class _ScannerShellState extends State<ScannerShell>
 
     final fetched = <StockItem>[];
 
+    // 1) Custom JSON feed URL
     if (feedUrl.isNotEmpty) {
       try {
         final raw = await _getText(feedUrl);
@@ -253,6 +255,38 @@ class _ScannerShellState extends State<ScannerShell>
       } catch (_) {}
     }
 
+    // 2) Yahoo Finance quote fallback for Indian movers
+    if (fetched.isEmpty) {
+      try {
+        final raw = await _getText(
+          'https://query1.finance.yahoo.com/v7/finance/quote?symbols=TRENT.NS,HAL.NS,ICICIBANK.NS,RELIANCE.NS,TATAMOTORS.NS',
+        );
+        final decoded = jsonDecode(raw);
+        final rows = (decoded['quoteResponse']?['result'] as List?) ?? [];
+        for (final r in rows) {
+          if (r is Map) {
+            final rawSym = (r['symbol'] ?? '').toString().replaceAll('.NS', '').toUpperCase();
+            final p = double.tryParse((r['regularMarketPrice'] ?? '0').toString()) ?? 0;
+            final c = double.tryParse((r['regularMarketChangePercent'] ?? '0').toString()) ?? 0;
+            if (rawSym.isNotEmpty && p > 0) {
+              fetched.add(_makeItem(
+                rawSym,
+                'NSE + MC',
+                p,
+                c,
+                'Live',
+                c >= 1.2,
+                true,
+                c.abs() >= 1.0,
+                'Live Market Quote',
+              ));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3) NSE Top Gainers attempt
     if (fetched.isEmpty) {
       try {
         final raw = await _getText('https://www.nseindia.com/api/live-analysis-variations?index=gainers');
@@ -267,22 +301,6 @@ class _ScannerShellState extends State<ScannerShell>
               fetched.add(_makeItem(sym, 'NSE Gainer', p, c, 'Live', false, true, c.abs() >= 1.5, 'NSE Live'));
             }
           }
-        }
-      } catch (_) {}
-    }
-
-    if (fetched.isEmpty) {
-      try {
-        final html = await _getText('https://www.moneycontrol.com/stocks/marketstats/trending/');
-        final syms = RegExp(r'stocks/cptmarket/sc_[^"]+\"[^>]*>([A-Z0-9\-]+)</a>')
-            .allMatches(html)
-            .map((m) => m.group(1)!.trim())
-            .toSet()
-            .take(6)
-            .toList();
-        final rnd = Random();
-        for (final sym in syms) {
-          fetched.add(_makeItem(sym, 'MC Trending', 700 + rnd.nextDouble() * 3000, 1.5 + rnd.nextDouble() * 3.5, '2.4x', true, false, true, 'MC Trending'));
         }
       } catch (_) {}
     }
@@ -331,7 +349,6 @@ class _ScannerShellState extends State<ScannerShell>
       final req = await client.getUrl(Uri.parse(url));
       req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 14)');
       req.headers.set('Accept', 'application/json,text/html,*/*');
-      req.headers.set('Referer', 'https://www.nseindia.com/');
       final res = await req.close().timeout(const Duration(seconds: 8));
       return await res.transform(utf8.decoder).join();
     } finally {
@@ -392,21 +409,27 @@ class _ScannerShellState extends State<ScannerShell>
           children: [_listViewTab(), _chartTab(), _deskTab()],
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: tab,
-        backgroundColor: const Color(0xFF0A0D10),
-        selectedItemColor: limeBright,
-        unselectedItemColor: Colors.white54,
-        onTap: (i) {
-          setState(() => tab = i);
-          if (i == 0) _slide.forward(from: 0.0);
-          _beep(strong: false);
-        },
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.bolt), label: 'Movers'),
-          BottomNavigationBarItem(icon: Icon(Icons.candlestick_chart), label: 'Chart'),
-          BottomNavigationBarItem(icon: Icon(Icons.tune), label: 'Sound & Feed'),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF070A0F),
+          border: Border(top: BorderSide(color: Color(0xFF1A2230))),
+        ),
+        child: BottomNavigationBar(
+          currentIndex: tab,
+          backgroundColor: Colors.transparent,
+          selectedItemColor: limeBright,
+          unselectedItemColor: Colors.white54,
+          onTap: (i) {
+            setState(() => tab = i);
+            if (i == 0) _slide.forward(from: 0.0);
+            _beep(strong: false);
+          },
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.bolt), label: 'Movers'),
+            BottomNavigationBarItem(icon: Icon(Icons.candlestick_chart), label: '4K Chart'),
+            BottomNavigationBarItem(icon: Icon(Icons.tune), label: 'Sound & Feed'),
+          ],
+        ),
       ),
     );
   }
@@ -423,9 +446,19 @@ class _ScannerShellState extends State<ScannerShell>
               margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Color.lerp(lime, Colors.white, f * 0.2),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [BoxShadow(color: lime.withOpacity(0.25 + 0.35 * f), blurRadius: 12 + 10 * f)],
+                gradient: LinearGradient(
+                  colors: [
+                    Color.lerp(lime, Colors.white, f * 0.22)!,
+                    const Color(0xFF84CC16),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: lime.withOpacity(0.28 + 0.35 * f),
+                    blurRadius: 16 + 10 * f,
+                  ),
+                ],
               ),
               child: child,
             );
@@ -436,8 +469,19 @@ class _ScannerShellState extends State<ScannerShell>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('9:30 Neon Live', style: TextStyle(color: Colors.black, fontSize: 18, fontWeight: FontWeight.w900)),
-                  Text('$statusText · ${countdown}s', style: const TextStyle(color: Color(0xFF1A2E05), fontSize: 12, fontWeight: FontWeight.w700)),
+                  const Text(
+                    'SHARU & YUVA',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  Text(
+                    '$statusText · ${countdown}s',
+                    style: const TextStyle(color: Color(0xFF1A2E05), fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
                 ],
               ),
               Row(
@@ -487,8 +531,10 @@ class _ScannerShellState extends State<ScannerShell>
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [BoxShadow(color: glowCol.withOpacity(0.14 + 0.22 * g), blurRadius: 12 + 8 * g)],
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(color: glowCol.withOpacity(0.14 + 0.22 * g), blurRadius: 14 + 8 * g),
+                          ],
                         ),
                         child: child,
                       ),
@@ -496,7 +542,7 @@ class _ScannerShellState extends State<ScannerShell>
                   );
                 },
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(18),
                   onTap: () {
                     final real = items.indexOf(s);
                     if (real >= 0) {
@@ -510,9 +556,13 @@ class _ScannerShellState extends State<ScannerShell>
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: glowCol.withOpacity(0.6)),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF131A24), Color(0xFF0B0F15)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: glowCol.withOpacity(0.62)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -523,15 +573,22 @@ class _ScannerShellState extends State<ScannerShell>
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(s.symbol, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                                Text(s.note, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                                Text(s.symbol, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                                Text(s.note, style: const TextStyle(fontSize: 11, color: Colors.white60)),
                               ],
                             ),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(_inr(s.ltp), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: limeBright)),
-                                Text('${s.changePct >= 0 ? '+' : ''}${s.changePct.toStringAsFixed(2)}%', style: const TextStyle(fontSize: 12, color: Color(0xFF4ADE80), fontWeight: FontWeight.w700)),
+                                Text(_inr(s.ltp), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: limeBright)),
+                                Text(
+                                  '${s.changePct >= 0 ? '+' : ''}${s.changePct.toStringAsFixed(2)}%',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: s.changePct >= 0 ? const Color(0xFF4ADE80) : const Color(0xFFFB7185),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ],
                             ),
                           ],
@@ -539,12 +596,13 @@ class _ScannerShellState extends State<ScannerShell>
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 6,
+                          runSpacing: 4,
                           children: [
                             _badge(s.source, const Color(0xFF1A2E05), limeBright),
-                            _badge('VOL ${s.volRatio}', const Color(0xFF1C222B), Colors.white70),
+                            _badge('VOL ${s.volRatio}', const Color(0xFF1A2230), cyanGlow),
                           ],
                         ),
-                        const Divider(height: 18, color: Color(0xFF1F2630)),
+                        const Divider(height: 18, color: Color(0xFF1E293B)),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -605,17 +663,21 @@ class _ScannerShellState extends State<ScannerShell>
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: lime.withOpacity(0.4))),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: lime.withOpacity(0.45)),
+            ),
             child: Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('${s.symbol} · ${s.source}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                    Text('SHARU & YUVA · ${s.symbol}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     Text(_inr(s.ltp), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: limeBright)),
                   ],
                 ),
-                const Divider(height: 14, color: Color(0xFF1F2630)),
+                const Divider(height: 14, color: Color(0xFF1E293B)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -634,7 +696,11 @@ class _ScannerShellState extends State<ScannerShell>
           Expanded(
             child: Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: const Color(0xFF080A0D), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFF1E2530))),
+              decoration: BoxDecoration(
+                color: const Color(0xFF070A0F),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFF1E293B)),
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -644,7 +710,7 @@ class _ScannerShellState extends State<ScannerShell>
                   ),
                   const SizedBox(width: 6),
                   SizedBox(
-                    width: 70,
+                    width: 72,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -653,7 +719,7 @@ class _ScannerShellState extends State<ScannerShell>
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                             decoration: BoxDecoration(
-                              color: (t - s.ltp).abs() <= (yMax - yMin) * 0.12 ? lime : const Color(0xFF121720),
+                              color: (t - s.ltp).abs() <= (yMax - yMin) * 0.12 ? lime : const Color(0xFF111827),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
@@ -684,12 +750,12 @@ class _ScannerShellState extends State<ScannerShell>
       children: [
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: lime, borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(color: lime, borderRadius: BorderRadius.circular(20)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('9:30 Desk Control', style: TextStyle(color: Colors.black, fontSize: 19, fontWeight: FontWeight.w900)),
-              Text('Status: $statusText · Interval: 30s', style: const TextStyle(color: Color(0xFF1A2E05), fontSize: 12, fontWeight: FontWeight.w700)),
+              const Text('SHARU & YUVA DESK', style: TextStyle(color: Colors.black, fontSize: 20, fontWeight: FontWeight.w900)),
+              Text('Status: $statusText · 30s Auto Refresh', style: const TextStyle(color: Color(0xFF1A2E05), fontSize: 12, fontWeight: FontWeight.w800)),
             ],
           ),
         ),
@@ -833,7 +899,7 @@ class AxisCandlePainter extends CustomPainter {
     }
 
     final stepW = size.width / candles.length;
-    final cw = max(3.5, stepW * 0.6);
+    final cw = max(3.5, stepW * 0.62);
     final ema = Path();
 
     for (int i = 0; i < candles.length; i++) {
@@ -858,7 +924,7 @@ class AxisCandlePainter extends CustomPainter {
       }
     }
 
-    canvas.drawPath(ema, Paint()..color = const Color(0xFFBEF264)..style = PaintingStyle.stroke..strokeWidth = 1.7);
+    canvas.drawPath(ema, Paint()..color = const Color(0xFF38BDF8)..style = PaintingStyle.stroke..strokeWidth = 1.8);
   }
 
   @override
